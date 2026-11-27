@@ -280,7 +280,7 @@ def CreateReport():
                                 if "Rifampicin" in line[7]: RIF.append(line[8])
                                 if "Streptomycin" in line[7]: STM.append(line[8])
                             
-                            elif line[8] == "Uncertain significance":
+                            elif line[8].startswith("Uncertain significance"):
                                 if "Amikacin" in line[7]: AMI.append(line[8])
                                 if "Bedaquiline" in line[7]: BDQ.append(line[8])
                                 if "Capreomycin" in line[7]: CAP.append(line[8])
@@ -328,7 +328,7 @@ def CreateReport():
                     else: 
                         if "!" in calls:
                             sample_output.append("!")
-                        elif "Uncertain significance" in calls:
+                        elif any(c.startswith("Uncertain significance") for c in calls): #Includes the variants with AwRI in the catalogue
                             sample_output.append("U")
                         else:
                             sample_output.append("S")

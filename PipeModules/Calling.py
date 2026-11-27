@@ -260,14 +260,14 @@ def Mutect2(reference, prefix, gatk, samtools, genomeCoverageBed,
 # Now we filter VarScan (both parsed and original) and Mutect2 outputs using the annotation filter
 
 def annoF_varscan_mutect(prefix, snpannof):
- 
+
     import os
     import subprocess as sp 
     annotation = LoadAnnotation("/data/ThePipeline_v3/data/H37Rv.annotation_new.tsv".format(
                     os.path.split(
                         os.path.dirname(
                             os.path.abspath(__file__)))[0]))
- 
+
     #DR annotation filter
     with open("{}.DR.snp.final_annoF".format(prefix), "w") as outfile:
         with open("{}.DR.snp.final".format(prefix)) as infile:
@@ -341,7 +341,7 @@ def annoF_varscan_mutect(prefix, snpannof):
                     # ===== FIX 'None' bug: END (4/4) =====
                     if pos not in annotation:
                         outfile.write(line)
- 
+
     # Filtering snpEff file
     # with open("{}.final_sin_wt_complemented_annotSnpEff_annoF.vcf".format(prefix), "w") as outfile:
     #     with open("{}.final_sin_wt_complemented_annotSnpEff.vcf".format(prefix)) as infile:
@@ -353,10 +353,9 @@ def annoF_varscan_mutect(prefix, snpannof):
     #             pos = line.strip().split("\t")[1]
     #             if pos not in annotation:
     #                 outfile.write(f"{line}\n")
- 
- 
-    sp.run([f"echo Annotation filtering performed on {prefix} all SNP output files >> {prefix}.history"],shell=True, universal_newlines=True)
 
+
+    sp.run([f"echo Annotation filtering performed on {prefix} all SNP output files >> {prefix}.history"],shell=True, universal_newlines=True)
 
 def mutect2_vcf_to_tab(prefix):
     import subprocess as sp
@@ -867,11 +866,14 @@ def minos_raw_vcf_to_tab(prefix, ref_ID, snpEff):
             variants_varscan = varscan_file[varscan_file['Position'] == position]['VarAllele'].tolist()
             variants_mutect = mutect_file[mutect_file['POS'] == position]['ALT'].tolist()
 
-            is_plus_present = any("+" in item for item in variants_varscan)
-            if is_plus_present and len(variants_varscan) == 1:
+            # ===== FIX 'None' bug: START (1/4) =====
+            # Replaces the original is_plus_present check, which only skipped positions with a single "+" allele;
+            # with several alleles the "+" allele was filtered from the list but then re-read with .iloc[0] and written as ALT
+            # Skip the whole position if VarScan reports any indel allele ("+"/"-") at it,
+            # so that these positions never reach the .snp.minos output
+            if any(("+" in item) or ("-" in item) for item in variants_varscan):
                 continue
-            elif is_plus_present and len(variants_varscan) > 1:
-                variants_varscan = [item for item in variants_varscan if "+" not in item]
+            # ===== FIX 'None' bug: END (1/4) =====
 
             # If there's only one possible variant in both callers, and it's the same in both callers, we add it to Minos
             if len(variants_varscan) == 1 and len(variants_mutect) == 1 and variants_varscan[0] == variants_mutect[0]:
@@ -938,11 +940,22 @@ def minos_raw_vcf_to_tab(prefix, ref_ID, snpEff):
             if "./.:.:0,0:.:0:0,0:0.0:0.0" in line:
                 chrom = f"{'-'.join(ref_ID[0:-1])}*"
 
+            # ===== FIX 'None' bug: START (2/4) =====
+            # Safety guard: only single-base SNP alleles (A/C/G/T) are allowed in the .minos output.
+            # Skips any indel allele (e.g. "+G") whatever its origin (Minos or VarScan_Mutect2 complement)
+            if any(a not in ("A", "C", "G", "T") for a in cons.split(",")):
+                continue
+            # ===== FIX 'None' bug: END (2/4) =====
+
             varfreq = get_freqs_from_varscan_and_mutect(position, ref_ID) # Get mean frequency from VarScan and Mutect2
             cov_total = get_depths_from_varscan_and_mutect(position, ref_ID) # Get mean depth from VarScan and Mutect2
             total_read_count = get_complete_depths_from_varscan_and_mutect(position, ref_ID) # Get mean depth for WT and ALT from VarScan and Mutect2
             if len(cons.split(",")) == 1 and varfreq < 90: # If it's biallelic and the ALT freq is < 90%, we map to IUPAC code
                 code_iupac = find_key_with_elements(iupac, [ref, cons])
+                # ===== FIX 'None' bug: START (3/4) =====
+                if code_iupac is None: # No valid IUPAC code (should not happen after the guard above): never write "None"
+                    continue
+                # ===== FIX 'None' bug: END (3/4) =====
                 raw_tab.write("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n".format(chrom,position,ref,code_iupac,varfreq,cov_total,cons,",".join(total_read_count)))
     
             elif len(cons.split(",")) == 1 and varfreq >= 90: # If it's biallelic and the ALT freq is >= 90%, we fix the ALT
